@@ -390,54 +390,46 @@ MINIAPP_HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="app">
-  <div class="box" style="text-align:center;margin-top:40px">
-    <div class="title">⏳ Serverga ulanmoqda...</div>
-    <div class="sub" id="loadInfo">Iltimos, kuting...</div>
-    <button class="btn btn-primary" style="margin-top:14px" onclick="refresh()">🔄 Qayta urinish</button>
-  </div>
-</div>
+<div id="app"></div>
 
 <script>
+const INITIAL_DATA = __INITIAL_STATE_JSON__;
+
 const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
 if (tg) {
   try { tg.ready(); tg.expand(); } catch (e) {}
 }
 
-const urlParams = new URLSearchParams(window.location.search);
-let UID = 0;
-let UNAME = "O'yinchi";
-let UUSER = "";
+let UID = INITIAL_DATA.user.id;
+let UNAME = INITIAL_DATA.user.name;
+let UUSER = INITIAL_DATA.user.username || "";
 
-function resolveUser() {
+function syncTelegramUser() {
   if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) {
     UID = Number(tg.initDataUnsafe.user.id);
     UNAME = tg.initDataUnsafe.user.first_name || "O'yinchi";
     UUSER = tg.initDataUnsafe.user.username || "";
-    localStorage.setItem("bunker_uid", String(UID));
-    localStorage.setItem("bunker_uname", UNAME);
-    return;
+    try {
+      localStorage.setItem("bunker_uid", String(UID));
+      localStorage.setItem("bunker_uname", UNAME);
+    } catch (e) {}
+  } else {
+    try {
+      const saved = Number(localStorage.getItem("bunker_uid") || 0);
+      if (saved > 0 && UID === 100001) {
+        UID = saved;
+        UNAME = localStorage.getItem("bunker_uname") || "O'yinchi";
+      } else if (UID !== 100001) {
+        localStorage.setItem("bunker_uid", String(UID));
+      }
+    } catch (e) {}
   }
-  const qUid = Number(urlParams.get("uid") || 0);
-  if (qUid > 0) {
-    UID = qUid;
-    localStorage.setItem("bunker_uid", String(UID));
-    return;
-  }
-  const saved = Number(localStorage.getItem("bunker_uid") || 0);
-  if (saved > 0) {
-    UID = saved;
-    UNAME = localStorage.getItem("bunker_uname") || "O'yinchi";
-    return;
-  }
-  UID = Math.floor(100000 + Math.random() * 900000);
-  localStorage.setItem("bunker_uid", String(UID));
 }
 
-resolveUser();
+syncTelegramUser();
 
 let TAB = "home";
-let STATE = null;
+let STATE = INITIAL_DATA;
 
 function notify(msg) {
   if (!msg) return;
@@ -448,24 +440,15 @@ function notify(msg) {
 }
 
 async function api(path, body = null) {
-  resolveUser();
+  syncTelegramUser();
   const payload = body ? {...body, uid: UID, name: UNAME, username: UUSER} : null;
   const url = body ? path : `${path}?uid=${UID}&name=${encodeURIComponent(UNAME)}&username=${encodeURIComponent(UUSER)}`;
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(url, body ? {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    } : {signal: controller.signal});
-    clearTimeout(t);
-    return await res.json();
-  } catch (err) {
-    clearTimeout(t);
-    throw err;
-  }
+  const res = await fetch(url, body ? {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  } : {});
+  return await res.json();
 }
 
 async function createRoom() {
@@ -772,16 +755,11 @@ async function refresh() {
     if (data && data.ok) {
       STATE = data;
       render();
-    } else {
-      const info = document.getElementById("loadInfo");
-      if (info) info.innerText = "Server javobi: " + JSON.stringify(data);
     }
-  } catch (e) {
-    const info = document.getElementById("loadInfo");
-    if (info) info.innerText = "Ulanish xatosi: " + (e && e.message ? e.message : "Server uyg'onmoqda...");
-  }
+  } catch (e) {}
 }
 
+render();
 refresh();
 setInterval(refresh, 2500);
 </script>
@@ -800,32 +778,13 @@ def add_cors_headers(response):
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
 
-@app.route("/")
-def index():
-    if request.args.get("webapp") == "1" or "Telegram" in request.headers.get("User-Agent", ""):
-        return render_template_string(MINIAPP_HTML)
-    return "BUNKER MINI-APP SERVER ISHLAYAPTI!", 200
-
-@app.route("/webapp")
-def webapp_route():
-    return render_template_string(MINIAPP_HTML)
-
 def find_user_room(uid):
     for code, room in STATE["rooms"].items():
         if any(p["id"] == uid for p in room["players"]):
             return room
     return None
 
-@app.route("/api/state")
-def api_state():
-    try:
-        uid = int(float(request.args.get("uid", 0) or 0))
-    except Exception:
-        uid = 0
-    if not uid:
-        uid = 100001
-    name = request.args.get("name", "O'yinchi")
-    username = request.args.get("username", "")
+def build_state_dict(uid, name="O'yinchi", username=""):
     u = get_user(uid, name, username)
     with LOCK:
         room = find_user_room(uid)
@@ -867,7 +826,7 @@ def api_state():
             ru = STATE["users"].get(str(r_uid), {"name": f"ID {r_uid}"})
             req_list.append({"id": int(r_uid), "name": ru["name"]})
 
-        return jsonify({
+        return {
             "ok": True,
             "user": u,
             "is_general": is_general(uid),
@@ -876,7 +835,42 @@ def api_state():
             "total_users": len(STATE["users"]),
             "active_rooms": len(STATE["rooms"]),
             "bonus_requests": req_list
-        })
+        }
+
+def render_webapp():
+    try:
+        uid = int(float(request.args.get("uid", 0) or 0))
+    except Exception:
+        uid = 0
+    if not uid:
+        uid = 100001
+    name = request.args.get("name", "O'yinchi")
+    username = request.args.get("username", "")
+    init_json = json.dumps(build_state_dict(uid, name, username), ensure_ascii=False)
+    page = MINIAPP_HTML.replace("__INITIAL_STATE_JSON__", init_json)
+    return render_template_string(page)
+
+@app.route("/")
+def index():
+    if request.args.get("webapp") == "1" or "Telegram" in request.headers.get("User-Agent", ""):
+        return render_webapp()
+    return "BUNKER MINI-APP SERVER ISHLAYAPTI!", 200
+
+@app.route("/webapp")
+def webapp_route():
+    return render_webapp()
+
+@app.route("/api/state")
+def api_state():
+    try:
+        uid = int(float(request.args.get("uid", 0) or 0))
+    except Exception:
+        uid = 0
+    if not uid:
+        uid = 100001
+    name = request.args.get("name", "O'yinchi")
+    username = request.args.get("username", "")
+    return jsonify(build_state_dict(uid, name, username))
 
 @app.route("/api/create_room", methods=["POST"])
 def api_create_room():

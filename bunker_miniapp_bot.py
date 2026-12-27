@@ -32,23 +32,23 @@ DATA_FILE = "bunker_test_state.json"
 LOCK = threading.RLock()
 
 DEFAULT_SETTINGS = {
-    "min_players": 2,          # Sinov uchun 2 kishi (keyin 4 qilasiz)
-    "turn_seconds": 45,        # Karta ochish vaqti
-    "vote_seconds": 45,        # Ovoz berish vaqti
-    "defense_seconds": 25,     # O'zini oqlash vaqti
-    "daily_bonus": 5,          # Kunlik bonus tanga
-    "win_coins": 50,           # G'alaba tangasi
-    "antimat": True,           # Antimat yoqilgan
-    "mute_minutes": 2,         # 3-so'kinishda blok daqiqasi
-    "autoban_hours": 1         # 3 marta 2-min blokdan keyin 1 soat
+    "min_players": 2,
+    "turn_seconds": 45,
+    "vote_seconds": 45,
+    "defense_seconds": 25,
+    "daily_bonus": 5,
+    "win_coins": 50,
+    "antimat": True,
+    "mute_minutes": 2,
+    "autoban_hours": 1
 }
 
 STATE = {
-    "users": {},               # uid_str -> dict
-    "rooms": {},               # code -> dict
+    "users": {},
+    "rooms": {},
     "settings": dict(DEFAULT_SETTINGS),
-    "bonus_requests": [],      # [uid_str, ...]
-    "admin_steps": {}          # uid_str -> dict
+    "bonus_requests": [],
+    "admin_steps": {}
 }
 
 BAD_WORDS = ["jalab", "sik", "qo'toq", "qotoq", "aming", "gandon", "pidr", "blya", "suka", "nahuy", "dalbayob"]
@@ -181,14 +181,14 @@ def create_player_cards():
 def start_game_logic(room):
     sc = random.choice(SCENARIOS)
     room["status"] = "playing"
-    room["phase"] = "reveal"   # reveal | vote | defense | ended
+    room["phase"] = "reveal"
     room["round"] = 1
     room["scenario"] = sc
-    room["turn_index"] = 0
     room["opened_this_round"] = []
-    room["votes"] = {}         # voter_uid -> target_uid
+    room["votes"] = {}
     room["defense_target"] = None
-    room["retract_votes"] = {} # voter_uid -> True/False
+    room["retract_votes"] = {}
+    room["current_turn_uid"] = room["players"][0]["id"]
     room["phase_deadline"] = time.time() + STATE["settings"]["turn_seconds"]
     room["chat"] = [{"sender": "Tizim", "text": f"🎲 O'yin boshlandi! Ssenariy: {sc['title']}"}]
     for p in room["players"]:
@@ -202,7 +202,6 @@ def advance_turn_or_vote(room):
         return
     unopened_players = [uid for uid in alive_ids if uid not in room["opened_this_round"]]
     if not unopened_players:
-        # Hamma 1 tadan karta ochdi -> Ovoz berish bosqichi
         room["phase"] = "vote"
         room["votes"] = {}
         room["phase_deadline"] = time.time() + STATE["settings"]["vote_seconds"]
@@ -232,7 +231,6 @@ def evaluate_votes(room):
 def finish_defense(room):
     target_uid = room["defense_target"]
     alive_ids = [p["id"] for p in room["players"] if p["alive"]]
-    # Qaytarib olingan ovozlarni ayirish
     final_votes = {}
     for v_uid, t_uid in room["votes"].items():
         if room["retract_votes"].get(str(v_uid)) is True:
@@ -259,7 +257,6 @@ def finish_defense(room):
         room["phase_deadline"] = time.time() + STATE["settings"]["vote_seconds"]
         return
 
-    # Nomzod bunkerdan chiqariladi
     for p in room["players"]:
         if p["id"] == target_uid:
             p["alive"] = False
@@ -386,8 +383,6 @@ tg.expand();
 const urlParams = new URLSearchParams(window.location.search);
 const ROOM_CODE = urlParams.get("room") || "";
 const UID = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user.id : Number(urlParams.get("uid") || 0);
-
-let lastState = null;
 
 async function api(path, body = null) {
   const opts = body ? {
@@ -753,17 +748,12 @@ def cmd_start(message):
         bot.send_message(uid, f"🆔 Sizning ID raqamingiz: <code>{uid}</code>")
         return
     txt = (
-        f"👋 Salom, <b>{html.escape(u['name'])}</b>!
-
-"
-        f"🎮 <b>BUNKER (Mini Ilova sinov versiyasi)</b>ga xush kelibsiz.
-"
-        f"Xona yarating yoki do'stingizning 4 xonali kodi bilan kiring!"
+        f"👋 Salom, <b>{html.escape(u['name'])}</b>!\n\n"
+        "🎮 <b>BUNKER (Mini Ilova sinov versiyasi)</b>ga xush kelibsiz.\n"
+        "Xona yarating yoki do'stingizning 4 xonali kodi bilan kiring!"
     )
     if not WEBAPP_URL.startswith("https://"):
-        txt += "
-
-⚠️ <i>Eslatma: Render muhitida WEBAPP_URL o'rnatilmagan.</i>"
+        txt += "\n\n⚠️ <i>Eslatma: Render muhitida WEBAPP_URL o'rnatilmagan.</i>"
     bot.send_message(uid, txt, reply_markup=main_menu(uid))
 
 @bot.message_handler(func=lambda m: m.text == "🎮 Xona yaratish")
@@ -785,11 +775,8 @@ def handle_create_room(message):
         }
     bot.send_message(
         uid,
-        f"✅ <b>Yangi xona ochildi!</b>
-🔑 Xona kodi: <code>{code}</code>
-
-"
-        f"Do'stlaringizga shu kodni yuboring va pastdagi tugma orqali Mini Ilovaga kiring:",
+        f"✅ <b>Yangi xona ochildi!</b>\n🔑 Xona kodi: <code>{code}</code>\n\n"
+        "Do'stlaringizga shu kodni yuboring va pastdagi tugma orqali Mini Ilovaga kiring:",
         reply_markup=room_webapp_markup(code, uid)
     )
 
@@ -828,15 +815,10 @@ def handle_profile(message):
     u = get_user(uid, message.from_user.first_name, message.from_user.username)
     bal = "♾️ Cheksiz" if is_general(uid) else f"{u['coins']} tanga"
     txt = (
-        f"👤 <b>Shaxsiy profil</b>
-
-"
-        f"🆔 ID: <code>{uid}</code> <i>(nusxalash uchun bosing)</i>
-"
-        f"📛 Ism: <b>{html.escape(u['name'])}</b>
-"
-        f"🪙 Balans: <b>{bal}</b>
-"
+        "👤 <b>Shaxsiy profil</b>\n\n"
+        f"🆔 ID: <code>{uid}</code> <i>(nusxalash uchun bosing)</i>\n"
+        f"📛 Ism: <b>{html.escape(u['name'])}</b>\n"
+        f"🪙 Balans: <b>{bal}</b>\n"
         f"🏆 G'alabalar: <b>{u['wins']}</b> / {u['games']} o'yin"
     )
     bot.send_message(uid, txt, reply_markup=main_menu(uid))
@@ -873,11 +855,7 @@ def process_support_msg(message):
         kb.add(types.InlineKeyboardButton("✍️ Javob berish", callback_data=f"reply_user_{uid}"))
         bot.send_message(
             GENERAL_ADMIN_ID,
-            f"📩 <b>Yangi murojaat!</b>
-👤 Kimdan: <b>{html.escape(u['name'])}</b> (<code>{uid}</code>)
-
-💬 Xabar:
-{html.escape(message.text)}",
+            f"📩 <b>Yangi murojaat!</b>\n👤 Kimdan: <b>{html.escape(u['name'])}</b> (<code>{uid}</code>)\n\n💬 Xabar:\n{html.escape(message.text)}",
             reply_markup=kb
         )
     bot.send_message(uid, "✅ Xabaringiz adminga yuborildi!", reply_markup=main_menu(uid))
@@ -902,8 +880,7 @@ def general_panel_markup():
 def handle_general_menu(message):
     bot.send_message(
         message.from_user.id,
-        "👑 <b>GENERAL boshqaruv markazi</b>
-Kerakli bo'limni tanlang:",
+        "👑 <b>GENERAL boshqaruv markazi</b>\nKerakli bo'limni tanlang:",
         reply_markup=general_panel_markup()
     )
 
@@ -943,7 +920,6 @@ def handle_callbacks(call):
         bot.answer_callback_query(call.id, "Menyu yangilandi. /start bosing.")
         return
 
-    # Admin javob berish
     if data.startswith("reply_user_"):
         target_id = int(data.split("_")[-1])
         bot.answer_callback_query(call.id)
@@ -951,10 +927,8 @@ def handle_callbacks(call):
         bot.register_next_step_handler(msg, lambda m: send_admin_reply(m, target_id))
         return
 
-    # 5 bo'lim navigatsiyasi (edit_message_text bilan)
     if data == "adm_back":
-        bot.edit_message_text("👑 <b>GENERAL boshqaruv markazi</b>
-Kerakli bo'limni tanlang:", uid, call.message.message_id, reply_markup=general_panel_markup())
+        bot.edit_message_text("👑 <b>GENERAL boshqaruv markazi</b>\nKerakli bo'limni tanlang:", uid, call.message.message_id, reply_markup=general_panel_markup())
         return
 
     if data == "adm_game":
@@ -969,8 +943,7 @@ Kerakli bo'limni tanlang:", uid, call.message.message_id, reply_markup=general_p
             types.InlineKeyboardButton(f"Ovoz vaqti: {s['vote_seconds']}s (+15)", callback_data="set_vote_up")
         )
         kb.add(types.InlineKeyboardButton("⬅️ Orqaga", callback_data="adm_back"))
-        bot.edit_message_text("🎮 <b>O'yin boshqaruvi</b>
-Parametrlarni tugma bilan o'zgartiring:", uid, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text("🎮 <b>O'yin boshqaruvi</b>\nParametrlarni tugma bilan o'zgartiring:", uid, call.message.message_id, reply_markup=kb)
         return
 
     if data == "adm_settings":
@@ -987,19 +960,14 @@ Parametrlarni tugma bilan o'zgartiring:", uid, call.message.message_id, reply_ma
         total = len(STATE["users"])
         kb = types.InlineKeyboardMarkup()
         kb.add(types.InlineKeyboardButton("⬅️ Orqaga", callback_data="adm_back"))
-        bot.edit_message_text(f"👥 <b>Foydalanuvchilar</b>
-
-Jami ro'yxatdan o'tganlar: <b>{total}</b> nafar", uid, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text(f"👥 <b>Foydalanuvchilar</b>\n\nJami ro'yxatdan o'tganlar: <b>{total}</b> nafar", uid, call.message.message_id, reply_markup=kb)
         return
 
     if data == "adm_sys":
         active_rooms = len(STATE["rooms"])
         kb = types.InlineKeyboardMarkup()
         kb.add(types.InlineKeyboardButton("⬅️ Orqaga", callback_data="adm_back"))
-        bot.edit_message_text(f"🛠️ <b>Tizim holati</b>
-
-Faol xonalar: <b>{active_rooms}</b> ta
-Server vaqti (UZ): <b>{now_uz().strftime('%H:%M:%S')}</b>", uid, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text(f"🛠️ <b>Tizim holati</b>\n\nFaol xonalar: <b>{active_rooms}</b> ta\nServer vaqti (UZ): <b>{now_uz().strftime('%H:%M:%S')}</b>", uid, call.message.message_id, reply_markup=kb)
         return
 
     if data == "adm_econ":
@@ -1017,7 +985,6 @@ Server vaqti (UZ): <b>{now_uz().strftime('%H:%M:%S')}</b>", uid, call.message.me
         bot.edit_message_text("🎁 <b>Iqtisodiyot va Bonus boshqaruvi</b>", uid, call.message.message_id, reply_markup=kb)
         return
 
-    # Sozlamalarni tezkor o'zgartirish
     if data == "toggle_antimat":
         STATE["settings"]["antimat"] = not STATE["settings"]["antimat"]
         save_state()
@@ -1046,7 +1013,6 @@ Server vaqti (UZ): <b>{now_uz().strftime('%H:%M:%S')}</b>", uid, call.message.me
         STATE["settings"]["win_coins"] = 20 if STATE["settings"]["win_coins"] >= 200 else STATE["settings"]["win_coins"] + 10
         save_state(); call.data = "adm_econ"; handle_callbacks(call); return
 
-    # Tugmali Bonus berish / qaytarib olish
     if data in ("bon_give", "bon_take"):
         action = "give" if data == "bon_give" else "take"
         kb = types.InlineKeyboardMarkup(row_width=1)
@@ -1056,9 +1022,7 @@ Server vaqti (UZ): <b>{now_uz().strftime('%H:%M:%S')}</b>", uid, call.message.me
         kb.add(types.InlineKeyboardButton("⌨️ Boshqa ID yozish", callback_data=f"bonid_{action}"))
         kb.add(types.InlineKeyboardButton("⬅️ Orqaga", callback_data="adm_econ"))
         title = "➕ <b>Bonus berish</b>" if action == "give" else "➖ <b>Bonusni qaytarib olish</b>"
-        bot.edit_message_text(f"{title}
-
-Bonus so'raganlardan tanlang yoki ID kiriting:", uid, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text(f"{title}\n\nBonus so'raganlardan tanlang yoki ID kiriting:", uid, call.message.message_id, reply_markup=kb)
         return
 
     if data.startswith("bonid_"):
@@ -1074,8 +1038,7 @@ Bonus so'raganlardan tanlang yoki ID kiriting:", uid, call.message.message_id, r
         for amt in [5, 10, 25, 50, 100, 500]:
             kb.add(types.InlineKeyboardButton(f"{amt} tanga", callback_data=f"bonexec_{action}_{target_suid}_{amt}"))
         kb.add(types.InlineKeyboardButton("⬅️ Orqaga", callback_data="adm_econ"))
-        bot.edit_message_text(f"🪙 Foydalanuvchi: <code>{target_suid}</code>
-Miqdorni tanlang:", uid, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text(f"🪙 Foydalanuvchi: <code>{target_suid}</code>\nMiqdorni tanlang:", uid, call.message.message_id, reply_markup=kb)
         return
 
     if data.startswith("bonexec_"):
@@ -1109,16 +1072,13 @@ def process_bonus_manual_id(message, action):
     kb = types.InlineKeyboardMarkup(row_width=3)
     for amt in [5, 10, 25, 50, 100, 500]:
         kb.add(types.InlineKeyboardButton(f"{amt} tanga", callback_data=f"bonexec_{action}_{target_suid}_{amt}"))
-    bot.send_message(uid, f"🪙 Foydalanuvchi: <code>{target_suid}</code>
-Miqdorni tanlang:", reply_markup=kb)
+    bot.send_message(uid, f"🪙 Foydalanuvchi: <code>{target_suid}</code>\nMiqdorni tanlang:", reply_markup=kb)
 
 def send_admin_reply(message, target_id):
     if not message.text:
         return
     try:
-        bot.send_message(target_id, f"👨‍💻 <b>Admin javobi:</b>
-
-{html.escape(message.text)}")
+        bot.send_message(target_id, f"👨‍💻 <b>Admin javobi:</b>\n\n{html.escape(message.text)}")
         bot.send_message(message.from_user.id, "✅ Javob foydalanuvchiga yuborildi!")
     except Exception:
         bot.send_message(message.from_user.id, "❌ Xabar yuborib bo'lmadi.")

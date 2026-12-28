@@ -390,7 +390,12 @@ MINIAPP_HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+  <div style="text-align:center;padding:50px 20px;color:#94a3b8;">
+    <div style="font-size:36px;margin-bottom:10px;">☢️</div>
+    <div style="font-weight:800;color:#f8fafc;">BUNKER yuklanmoqda...</div>
+  </div>
+</div>
 
 <script>
 const INITIAL_DATA = __INITIAL_STATE_JSON__;
@@ -442,7 +447,7 @@ function notify(msg) {
 async function api(path, body = null) {
   syncTelegramUser();
   const payload = body ? {...body, uid: UID, name: UNAME, username: UUSER} : null;
-  const url = body ? path : `${path}?uid=${UID}&name=${encodeURIComponent(UNAME)}&username=${encodeURIComponent(UUSER)}`;
+  const url = body ? path : `${path}?uid=${UID}&name=${encodeURIComponent(UNAME)}&username=${encodeURIComponent(UUSER)}&_t=${Date.now()}`;
   const res = await fetch(url, body ? {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -530,223 +535,227 @@ function setTab(t) {
 }
 
 function render() {
-  if (!STATE) return;
-  const el = document.getElementById("app");
-  const u = STATE.user;
-  const room = STATE.room;
-  const isAdm = STATE.is_general;
+  try {
+    if (!STATE) return;
+    const el = document.getElementById("app");
+    const u = STATE.user;
+    const room = STATE.room;
+    const isAdm = STATE.is_general;
 
-  const activeEl = document.activeElement;
-  const activeId = activeEl ? activeEl.id : "";
-  const activeVal = activeEl ? activeEl.value : "";
+    const activeEl = document.activeElement;
+    const activeId = activeEl ? activeEl.id : "";
+    const activeVal = activeEl ? activeEl.value : "";
 
-  let html = `
-    <div class="top-bar">
-      <div class="logo">☢️ BUNKER</div>
-      <div class="coins">🪙 ${isAdm ? "♾️ Cheksiz" : u.coins + " tanga"}</div>
-    </div>
-  `;
+    let html = `
+      <div class="top-bar">
+        <div class="logo">☢️ BUNKER</div>
+        <div class="coins">🪙 ${isAdm ? "♾️ Cheksiz" : u.coins + " tanga"}</div>
+      </div>
+    `;
 
-  if (TAB === "home") {
-    if (!room) {
-      html += `
-        <div class="box">
-          <div class="title">👋 Salom, ${u.name}!</div>
-          <div class="sub">Yangi o'yin xonasi yarating yoki do'stingizning 4 xonali kodini kiriting.</div>
-          <button class="btn btn-primary" onclick="createRoom()">➕ Yangi xona yaratish</button>
-        </div>
-        <div class="box">
-          <div class="title">🔑 Kod bilan xonaga kirish</div>
-          <input id="joinCodeInp" class="inp" type="number" placeholder="Masalan: 4821">
-          <button class="btn btn-green" onclick="joinRoom()">🚪 Xonaga kirish</button>
-        </div>
-      `;
-    } else if (room.status === "waiting") {
-      const isHost = room.host_id === UID;
-      html += `
-        <div class="box">
-          <div class="row" style="justify-content:space-between">
-            <span class="title" style="margin:0">⏳ Kutish xonasi</span>
-            <span class="badge">${room.players.length} o'yinchi</span>
-          </div>
-          <div class="code-big">${room.code}</div>
-          <div class="sub" style="text-align:center">Do'stlaringizga shu 4 xonali kodni yuboring!</div>
-          ${isHost ? `<button class="btn btn-green" onclick="startGame()">🚀 O'yinni boshlash</button>` : `<div class="alert" style="margin-top:10px">Xona egasi o'yinni boshlashini kuting...</div>`}
-          <button class="btn btn-red" onclick="leaveRoom()">🚪 Xonadan chiqish</button>
-        </div>
-        <div class="box">
-          <div class="title">👥 Xonadagi o'yinchilar</div>
-          ${room.players.map((p, i) => `<div class="player-item"><b>${i+1}. ${p.name}</b> ${p.id === room.host_id ? '👑' : ''}</div>`).join("")}
-        </div>
-      `;
-    } else {
-      const me = room.players.find(p => p.id === UID);
-      const amAlive = me ? me.alive : false;
-      let phaseName = room.phase === "reveal" ? "Karta ochish" : (room.phase === "vote" ? "Ovoz berish" : (room.phase === "defense" ? "O'zini oqlash" : "Yakunlandi"));
-
-      html += `
-        <div class="box">
-          <div class="row" style="justify-content:space-between">
-            <span class="badge">🏠 ${room.code} • ${room.round}-raund</span>
-            <span class="badge">${phaseName}</span>
-            ${room.status === "playing" ? `<span class="timer">⏳ ${room.time_left}s</span>` : ""}
-          </div>
-          ${room.scenario ? `<div class="sub" style="margin-top:8px"><b>🌪️ ${room.scenario.title}:</b> ${room.scenario.bunker}</div>` : ""}
-        </div>
-      `;
-
-      if (room.status === "playing" && room.phase === "reveal") {
-        const tp = room.players.find(p => p.id === room.current_turn_uid);
-        if (room.current_turn_uid === UID) {
-          html += `<div class="alert">🟢 <b>SIZNING NAVBATINGIZ!</b> Pastdagi yopiq kartalaringizdan xohlagan bittasini bosing.</div>`;
-        } else if (tp) {
-          html += `<div class="alert">⏳ Hozir <b>${tp.name}</b> karta tanlamoqda...</div>`;
-        }
-      }
-
-      if (room.status === "playing" && room.phase === "vote" && amAlive) {
-        html += `<div class="box"><div class="title">🗳️ Kimni bunkerdan chiqaramiz?</div>`;
-        room.players.filter(p => p.alive && p.id !== UID).forEach(p => {
-          const voted = room.my_vote === p.id;
-          html += `<button class="btn ${voted ? 'btn-red' : 'btn-primary'}" onclick="castVote(${p.id})">${voted ? '✅ Ovoz berildi: ' : '👉 '} ${p.name}</button>`;
-        });
-        html += `</div>`;
-      }
-
-      if (room.status === "playing" && room.phase === "defense") {
-        const dp = room.players.find(p => p.id === room.defense_target);
-        html += `<div class="box"><div class="title">⚖️ ${dp ? dp.name : ''} o'zini oqlamoqda!</div>`;
-        if (room.i_voted_for_target) {
-          html += `<div class="row">
-            <button class="btn btn-green" onclick="retractVote(true)">🔄 Ovozni qaytarish</button>
-            <button class="btn btn-red" onclick="retractVote(false)">✊ Ovozda qolish</button>
-          </div>`;
-        } else {
-          html += `<div class="sub">Nomzodning gapini tinglang. Ovoz berganlar fikrini o'zgartirishi mumkin.</div>`;
-        }
-        html += `</div>`;
-      }
-
-      if (room.status === "ended") {
-        html += `<div class="box">
-          ${room.host_id === UID ? `<button class="btn btn-green" onclick="startGame()">🔄 Qayta o'ynash</button>` : ""}
-          <button class="btn btn-red" onclick="leaveRoom()">🚪 Xonadan chiqish</button>
-        </div>`;
-      }
-
-      html += `<div class="box"><div class="title">👥 O'yinchilar</div>`;
-      room.players.forEach(p => {
-        const isTurn = room.status === "playing" && room.phase === "reveal" && room.current_turn_uid === p.id;
-        const openCards = (p.cards || []).filter(c => c.open);
+    if (TAB === "home") {
+      if (!room) {
         html += `
-          <div class="player-item ${p.alive ? '' : 'dead'} ${isTurn ? 'turn' : ''}">
-            <div class="row" style="justify-content:space-between">
-              <b>${p.alive ? '🟢' : '💀'} ${p.name} ${p.id === UID ? '(Siz)' : ''}</b>
-              <span style="font-size:12px;color:var(--accent)">${isTurn ? '⏳ Navbatda' : (p.alive ? '' : 'Chiqarilgan')}</span>
-            </div>
-            <div class="chips">
-              ${openCards.length ? openCards.map(c => `<span class="chip"><b>${c.cat}:</b> ${c.val}</span>`).join("") : '<span class="chip" style="color:var(--muted)">Karta ochilmagan</span>'}
-            </div>
+          <div class="box">
+            <div class="title">👋 Salom, ${u.name}!</div>
+            <div class="sub">Yangi o'yin xonasi yarating yoki do'stingizning 4 xonali kodini kiriting.</div>
+            <button class="btn btn-primary" onclick="createRoom()">➕ Yangi xona yaratish</button>
+          </div>
+          <div class="box">
+            <div class="title">🔑 Kod bilan xonaga kirish</div>
+            <input id="joinCodeInp" class="inp" type="number" placeholder="Masalan: 4821">
+            <button class="btn btn-green" onclick="joinRoom()">🚪 Xonaga kirish</button>
           </div>
         `;
-      });
-      html += `</div>`;
+      } else if (room.status === "waiting") {
+        const isHost = room.host_id === UID;
+        html += `
+          <div class="box">
+            <div class="row" style="justify-content:space-between">
+              <span class="title" style="margin:0">⏳ Kutish xonasi</span>
+              <span class="badge">${room.players.length} o'yinchi</span>
+            </div>
+            <div class="code-big">${room.code}</div>
+            <div class="sub" style="text-align:center">Do'stlaringizga shu 4 xonali kodni yuboring!</div>
+            ${isHost ? `<button class="btn btn-green" onclick="startGame()">🚀 O'yinni boshlash</button>` : `<div class="alert" style="margin-top:10px">Xona egasi o'yinni boshlashini kuting...</div>`}
+            <button class="btn btn-red" onclick="leaveRoom()">🚪 Xonadan chiqish</button>
+          </div>
+          <div class="box">
+            <div class="title">👥 Xonadagi o'yinchilar</div>
+            ${room.players.map((p, i) => `<div class="player-item"><b>${i+1}. ${p.name}</b> ${p.id === room.host_id ? '👑' : ''}</div>`).join("")}
+          </div>
+        `;
+      } else {
+        const me = room.players.find(p => p.id === UID);
+        const amAlive = me ? me.alive : false;
+        let phaseName = room.phase === "reveal" ? "Karta ochish" : (room.phase === "vote" ? "Ovoz berish" : (room.phase === "defense" ? "O'zini oqlash" : "Yakunlandi"));
 
-      if (me && me.cards && me.cards.length) {
-        const canOpen = room.status === "playing" && room.phase === "reveal" && room.current_turn_uid === UID && amAlive;
-        html += `<div class="box"><div class="title">🃏 Mening kartalarim</div><div class="cards-grid">`;
-        me.cards.forEach((c, idx) => {
+        html += `
+          <div class="box">
+            <div class="row" style="justify-content:space-between">
+              <span class="badge">🏠 ${room.code} • ${room.round}-raund</span>
+              <span class="badge">${phaseName}</span>
+              ${room.status === "playing" ? `<span class="timer">⏳ ${room.time_left}s</span>` : ""}
+            </div>
+            ${room.scenario ? `<div class="sub" style="margin-top:8px"><b>🌪️ ${room.scenario.title}:</b> ${room.scenario.bunker}</div>` : ""}
+          </div>
+        `;
+
+        if (room.status === "playing" && room.phase === "reveal") {
+          const tp = room.players.find(p => p.id === room.current_turn_uid);
+          if (room.current_turn_uid === UID) {
+            html += `<div class="alert">🟢 <b>SIZNING NAVBATINGIZ!</b> Pastdagi yopiq kartalaringizdan xohlagan bittasini bosing.</div>`;
+          } else if (tp) {
+            html += `<div class="alert">⏳ Hozir <b>${tp.name}</b> karta tanlamoqda...</div>`;
+          }
+        }
+
+        if (room.status === "playing" && room.phase === "vote" && amAlive) {
+          html += `<div class="box"><div class="title">🗳️ Kimni bunkerdan chiqaramiz?</div>`;
+          room.players.filter(p => p.alive && p.id !== UID).forEach(p => {
+            const voted = room.my_vote === p.id;
+            html += `<button class="btn ${voted ? 'btn-red' : 'btn-primary'}" onclick="castVote(${p.id})">${voted ? '✅ Ovoz berildi: ' : '👉 '} ${p.name}</button>`;
+          });
+          html += `</div>`;
+        }
+
+        if (room.status === "playing" && room.phase === "defense") {
+          const dp = room.players.find(p => p.id === room.defense_target);
+          html += `<div class="box"><div class="title">⚖️ ${dp ? dp.name : ''} o'zini oqlamoqda!</div>`;
+          if (room.i_voted_for_target) {
+            html += `<div class="row">
+              <button class="btn btn-green" onclick="retractVote(true)">🔄 Ovozni qaytarish</button>
+              <button class="btn btn-red" onclick="retractVote(false)">✊ Ovozda qolish</button>
+            </div>`;
+          } else {
+            html += `<div class="sub">Nomzodning gapini tinglang. Ovoz berganlar fikrini o'zgartirishi mumkin.</div>`;
+          }
+          html += `</div>`;
+        }
+
+        if (room.status === "ended") {
+          html += `<div class="box">
+            ${room.host_id === UID ? `<button class="btn btn-green" onclick="startGame()">🔄 Qayta o'ynash</button>` : ""}
+            <button class="btn btn-red" onclick="leaveRoom()">🚪 Xonadan chiqish</button>
+          </div>`;
+        }
+
+        html += `<div class="box"><div class="title">👥 O'yinchilar</div>`;
+        room.players.forEach(p => {
+          const isTurn = room.status === "playing" && room.phase === "reveal" && room.current_turn_uid === p.id;
+          const openCards = (p.cards || []).filter(c => c.open);
           html += `
-            <button class="g-card ${c.open ? 'open' : ''}" ${(!canOpen || c.open) ? 'disabled' : ''} onclick="openCard(${idx})">
-              <div style="font-size:11px;color:var(--muted)">${c.open ? '✅ Ochilgan' : '🔒 Yopiq'} • ${c.cat}</div>
-              <div style="font-size:13px;font-weight:800;margin-top:3px">${c.val}</div>
-            </button>
+            <div class="player-item ${p.alive ? '' : 'dead'} ${isTurn ? 'turn' : ''}">
+              <div class="row" style="justify-content:space-between">
+                <b>${p.alive ? '🟢' : '💀'} ${p.name} ${p.id === UID ? '(Siz)' : ''}</b>
+                <span style="font-size:12px;color:var(--accent)">${isTurn ? '⏳ Navbatda' : (p.alive ? '' : 'Chiqarilgan')}</span>
+              </div>
+              <div class="chips">
+                ${openCards.length ? openCards.map(c => `<span class="chip"><b>${c.cat}:</b> ${c.val}</span>`).join("") : '<span class="chip" style="color:var(--muted)">Karta ochilmagan</span>'}
+              </div>
+            </div>
           `;
         });
-        html += `</div></div>`;
-      }
+        html += `</div>`;
 
-      html += `<div class="box"><div class="title">💬 Jonli chat</div><div class="chat-box" id="chatBox">`;
-      (room.chat || []).slice(-30).forEach(m => {
-        html += `<div style="margin-bottom:5px"><b>${m.sender}:</b> ${m.text}</div>`;
-      });
-      html += `</div>`;
-      if (amAlive || room.status !== "playing") {
-        html += `<div class="row" style="margin-top:8px">
-          <input id="chatInp" class="inp" style="margin:0" placeholder="Xabar yozing..." onkeydown="if(event.key==='Enter') sendChat()">
-          <button class="btn btn-primary" style="width:auto;margin:0;padding:12px 18px" onclick="sendChat()">➤</button>
-        </div>`;
+        if (me && me.cards && me.cards.length) {
+          const canOpen = room.status === "playing" && room.phase === "reveal" && room.current_turn_uid === UID && amAlive;
+          html += `<div class="box"><div class="title">🃏 Mening kartalarim</div><div class="cards-grid">`;
+          me.cards.forEach((c, idx) => {
+            html += `
+              <button class="g-card ${c.open ? 'open' : ''}" ${(!canOpen || c.open) ? 'disabled' : ''} onclick="openCard(${idx})">
+                <div style="font-size:11px;color:var(--muted)">${c.open ? '✅ Ochilgan' : '🔒 Yopiq'} • ${c.cat}</div>
+                <div style="font-size:13px;font-weight:800;margin-top:3px">${c.val}</div>
+              </button>
+            `;
+          });
+          html += `</div></div>`;
+        }
+
+        html += `<div class="box"><div class="title">💬 Jonli chat</div><div class="chat-box" id="chatBox">`;
+        (room.chat || []).slice(-30).forEach(m => {
+          html += `<div style="margin-bottom:5px"><b>${m.sender}:</b> ${m.text}</div>`;
+        });
+        html += `</div>`;
+        if (amAlive || room.status !== "playing") {
+          html += `<div class="row" style="margin-top:8px">
+            <input id="chatInp" class="inp" style="margin:0" placeholder="Xabar yozing..." onkeydown="if(event.key==='Enter') sendChat()">
+            <button class="btn btn-primary" style="width:auto;margin:0;padding:12px 18px" onclick="sendChat()">➤</button>
+          </div>`;
+        }
+        html += `</div>`;
       }
-      html += `</div>`;
-    }
-  } else if (TAB === "profile") {
-    html += `
-      <div class="box">
-        <div class="title">👤 Shaxsiy profil</div>
-        <div class="sub">🆔 ID: <b>${u.id}</b></div>
-        <div class="sub">📛 Ism: <b>${u.name}</b></div>
-        <div class="sub">🪙 Balans: <b>${isAdm ? "♾️ Cheksiz" : u.coins + " tanga"}</b></div>
-        <div class="sub">🏆 G'alabalar: <b>${u.wins}</b> / ${u.games} o'yin</div>
-        <button class="btn btn-green" onclick="claimDaily()">🎁 Kunlik bonus olish (+${STATE.settings.daily_bonus} tanga)</button>
-        <button class="btn btn-blue" onclick="requestBonus()">📩 Admindan bonus so'rash</button>
-      </div>
-    `;
-  } else if (TAB === "admin" && isAdm) {
-    const s = STATE.settings;
-    html += `
-      <div class="box">
-        <div class="title">👑 GENERAL Boshqaruv Markazi</div>
-        <div class="sub">👥 Jami foydalanuvchilar: <b>${STATE.total_users}</b> | 🏠 Faol xonalar: <b>${STATE.active_rooms}</b></div>
-        <div class="row">
-          <button class="btn btn-dark" onclick="adminAction('min_dn')">Min o'yinchi: ${s.min_players} ➖</button>
-          <button class="btn btn-dark" onclick="adminAction('min_up')">Min o'yinchi: ${s.min_players} ➕</button>
+    } else if (TAB === "profile") {
+      html += `
+        <div class="box">
+          <div class="title">👤 Shaxsiy profil</div>
+          <div class="sub">🆔 ID: <b>${u.id}</b></div>
+          <div class="sub">📛 Ism: <b>${u.name}</b></div>
+          <div class="sub">🪙 Balans: <b>${isAdm ? "♾️ Cheksiz" : u.coins + " tanga"}</b></div>
+          <div class="sub">🏆 G'alabalar: <b>${u.wins}</b> / ${u.games} o'yin</div>
+          <button class="btn btn-green" onclick="claimDaily()">🎁 Kunlik bonus olish (+${STATE.settings.daily_bonus} tanga)</button>
+          <button class="btn btn-blue" onclick="requestBonus()">📩 Admindan bonus so'rash</button>
         </div>
-        <div class="row">
-          <button class="btn btn-dark" onclick="adminAction('turn_up')">Karta vaqti: ${s.turn_seconds}s (+15)</button>
-          <button class="btn btn-dark" onclick="adminAction('vote_up')">Ovoz vaqti: ${s.vote_seconds}s (+15)</button>
-        </div>
-        <button class="btn btn-dark" onclick="adminAction('toggle_antimat')">Antimat: ${s.antimat ? '✅ Yoqilgan' : '❌ O\'chirilgan'}</button>
-        <div class="row">
-          <button class="btn btn-dark" onclick="adminAction('daily_up')">Kunlik bonus: ${s.daily_bonus} (+2)</button>
-          <button class="btn btn-dark" onclick="adminAction('win_up')">G'alaba: ${s.win_coins} (+10)</button>
-        </div>
-      </div>
-      <div class="box">
-        <div class="title">🎁 Bonus berish / Qaytarib olish</div>
-        ${STATE.bonus_requests.length ? `<div class="sub">📩 Bonus so'raganlar:</div>` + STATE.bonus_requests.map(r => `
-          <div class="row" style="margin-top:6px">
-            <button class="btn btn-green" style="margin:0" onclick="adminAction('give_bonus', {target: ${r.id}, amount: 50})">➕ ${r.name} (${r.id}) +50</button>
+      `;
+    } else if (TAB === "admin" && isAdm) {
+      const s = STATE.settings;
+      html += `
+        <div class="box">
+          <div class="title">👑 GENERAL Boshqaruv Markazi</div>
+          <div class="sub">👥 Jami foydalanuvchilar: <b>${STATE.total_users}</b> | 🏠 Faol xonalar: <b>${STATE.active_rooms}</b></div>
+          <div class="row">
+            <button class="btn btn-dark" onclick="adminAction('min_dn')">Min o'yinchi: ${s.min_players} ➖</button>
+            <button class="btn btn-dark" onclick="adminAction('min_up')">Min o'yinchi: ${s.min_players} ➕</button>
           </div>
-        `).join("") : `<div class="sub">Hozircha bonus so'raganlar yo'q.</div>`}
-        <input id="admTargetId" class="inp" type="number" placeholder="Foydalanuvchi ID raqami">
-        <input id="admAmount" class="inp" type="number" placeholder="Tanga miqdori (masalan: 100)">
-        <div class="row">
-          <button class="btn btn-green" onclick="adminAction('give_custom', {target: document.getElementById('admTargetId').value, amount: document.getElementById('admAmount').value})">➕ Bonus berish</button>
-          <button class="btn btn-red" onclick="adminAction('take_custom', {target: document.getElementById('admTargetId').value, amount: document.getElementById('admAmount').value})">➖ Qaytarib olish</button>
+          <div class="row">
+            <button class="btn btn-dark" onclick="adminAction('turn_up')">Karta vaqti: ${s.turn_seconds}s (+15)</button>
+            <button class="btn btn-dark" onclick="adminAction('vote_up')">Ovoz vaqti: ${s.vote_seconds}s (+15)</button>
+          </div>
+          <button class="btn btn-dark" onclick="adminAction('toggle_antimat')">Antimat: ${s.antimat ? '✅ Yoqilgan' : '❌ O'chirilgan'}</button>
+          <div class="row">
+            <button class="btn btn-dark" onclick="adminAction('daily_up')">Kunlik bonus: ${s.daily_bonus} (+2)</button>
+            <button class="btn btn-dark" onclick="adminAction('win_up')">G'alaba: ${s.win_coins} (+10)</button>
+          </div>
         </div>
+        <div class="box">
+          <div class="title">🎁 Bonus berish / Qaytarib olish</div>
+          ${STATE.bonus_requests.length ? `<div class="sub">📩 Bonus so'raganlar:</div>` + STATE.bonus_requests.map(r => `
+            <div class="row" style="margin-top:6px">
+              <button class="btn btn-green" style="margin:0" onclick="adminAction('give_bonus', {target: ${r.id}, amount: 50})">➕ ${r.name} (${r.id}) +50</button>
+            </div>
+          `).join("") : `<div class="sub">Hozircha bonus so'raganlar yo'q.</div>`}
+          <input id="admTargetId" class="inp" type="number" placeholder="Foydalanuvchi ID raqami">
+          <input id="admAmount" class="inp" type="number" placeholder="Tanga miqdori (masalan: 100)">
+          <div class="row">
+            <button class="btn btn-green" onclick="adminAction('give_custom', {target: document.getElementById('admTargetId').value, amount: document.getElementById('admAmount').value})">➕ Bonus berish</button>
+            <button class="btn btn-red" onclick="adminAction('take_custom', {target: document.getElementById('admTargetId').value, amount: document.getElementById('admAmount').value})">➖ Qaytarib olish</button>
+          </div>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="nav-bar">
+        <button class="nav-btn ${TAB==='home'?'active':''}" onclick="setTab('home')">🎮<span>O'yin</span></button>
+        <button class="nav-btn ${TAB==='profile'?'active':''}" onclick="setTab('profile')">👤<span>Profil</span></button>
+        ${isAdm ? `<button class="nav-btn ${TAB==='admin'?'active':''}" onclick="setTab('admin')">👑<span>Admin</span></button>` : ""}
       </div>
     `;
-  }
 
-  html += `
-    <div class="nav-bar">
-      <button class="nav-btn ${TAB==='home'?'active':''}" onclick="setTab('home')">🎮<span>O'yin</span></button>
-      <button class="nav-btn ${TAB==='profile'?'active':''}" onclick="setTab('profile')">👤<span>Profil</span></button>
-      ${isAdm ? `<button class="nav-btn ${TAB==='admin'?'active':''}" onclick="setTab('admin')">👑<span>Admin</span></button>` : ""}
-    </div>
-  `;
+    el.innerHTML = html;
 
-  el.innerHTML = html;
-
-  if (activeId) {
-    const restored = document.getElementById(activeId);
-    if (restored) {
-      restored.value = activeVal;
-      restored.focus();
+    if (activeId) {
+      const restored = document.getElementById(activeId);
+      if (restored) {
+        restored.value = activeVal;
+        restored.focus();
+      }
     }
+    const cb = document.getElementById("chatBox");
+    if (cb) cb.scrollTop = cb.scrollHeight;
+  } catch (err) {
+    document.getElementById("app").innerHTML = `<div class="box"><div class="title">⚠️ Xatolik yuz berdi</div><div class="sub">${err.message}</div></div>`;
   }
-  const cb = document.getElementById("chatBox");
-  if (cb) cb.scrollTop = cb.scrollHeight;
 }
 
 async function refresh() {
@@ -776,6 +785,8 @@ def add_cors_headers(response):
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
     return response
 
 def find_user_room(uid):
@@ -846,7 +857,7 @@ def render_webapp():
         uid = 100001
     name = request.args.get("name", "O'yinchi")
     username = request.args.get("username", "")
-    init_json = json.dumps(build_state_dict(uid, name, username), ensure_ascii=False)
+    init_json = json.dumps(build_state_dict(uid, name, username), ensure_ascii=False).replace("</", "<\/")
     page = MINIAPP_HTML.replace("__INITIAL_STATE_JSON__", init_json)
     return render_template_string(page)
 
@@ -1124,13 +1135,18 @@ def handle_start(message):
         app_url = f"{RAW_URL}/webapp?uid={uid}"
         kb.add(types.InlineKeyboardButton("📱 Open (Bunker Mini App)", web_app=types.WebAppInfo(url=app_url)))
         txt = (
-            f"👋 Salom, <b>{html.escape(u['name'])}</b>!\n\n"
-            "☢️ <b>BUNKER Mini Ilovasi</b> tayyor!\n"
+            f"👋 Salom, <b>{html.escape(u['name'])}</b>!
+
+"
+            "☢️ <b>BUNKER Mini Ilovasi</b> tayyor!
+"
             "Pastdagi <b>Open</b> tugmasini bosing — xona yaratish, kod bilan kirish, o'yinni boshlash va o'ynash hammasi ilova ichida!"
         )
     else:
         txt = (
-            f"👋 Salom, <b>{html.escape(u['name'])}</b>!\n\n"
+            f"👋 Salom, <b>{html.escape(u['name'])}</b>!
+
+"
             "⚠️ Render Environment Variables bo'limiga <code>WEBAPP_URL</code> (https://...onrender.com) manzilini kiriting, shunda <b>Open</b> tugmasi yonadi."
         )
     bot.send_message(uid, txt, reply_markup=kb)
